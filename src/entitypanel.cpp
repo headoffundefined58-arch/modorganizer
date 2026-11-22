@@ -571,6 +571,9 @@ void EntityPanel::refresh()
       auto* item = new EntityItem(m_tree);
       item->setText(0, entity.name);
       item->setData(0, kRoleEntityId, entity.id);
+
+      const QVector<EntityModHit> contributions = hits.value(entity.id);
+
       // 【资源代码列】规范 code 打底；若被某个 mod 修改，改显示命中的真实
       // 资源文件名（如 3ksnbod1.xfbin），让用户直接看出「哪个忍者的哪个时装」。
       if (m_columns.size() > 2) {
