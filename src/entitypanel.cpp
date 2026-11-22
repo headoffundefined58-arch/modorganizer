@@ -169,7 +169,7 @@ EntityPanel::EntityPanel(OrganizerCore* core, QWidget* parent)
   m_filter->setPlaceholderText(label("filter", QString::fromUtf8("\xE7\xAD\x9B\xE9\x80\x89\xE5\xBF\x8D\xE8\x80\x85\xE6\x88\x96\xE8\x88\x9E\xE5\x8F\xB0\xE2\x80\xA6")));
   m_refreshButton->setText(label("refresh", QString::fromUtf8("\xE5\x88\xB7\xE6\x96\xB0")));
   if (m_columns.isEmpty()) {
-    m_columns = QStringList{QString(), QString::fromUtf8("\xE7\x8A\xB6\xE6\x80\x81")};
+    m_columns = QStringList{QString(), QString::fromUtf8("\xE7\x8A\xB6\xE6\x80\x81"), QString::fromUtf8("\xE8\xB5\x84\xE6\xBA\x90\xE4\xBB\xA3\xE7\xA0\x81")};
   }
   m_tree->setColumnCount(m_columns.size());
   m_tree->setHeaderLabels(m_columns);
@@ -187,6 +187,9 @@ EntityPanel::EntityPanel(OrganizerCore* core, QWidget* parent)
     }
     if (m_columns.size() > 1) {
       header->resizeSection(1, 120);  // status
+    }
+    if (m_columns.size() > 2) {
+      header->resizeSection(2, 130);  // asset code
     }
     header->setSectionsMovable(true);
     // Sort by status; column 0 keeps a blank header because the switcher
@@ -568,6 +571,13 @@ void EntityPanel::refresh()
       auto* item = new EntityItem(m_tree);
       item->setText(0, entity.name);
       item->setData(0, kRoleEntityId, entity.id);
+      // Asset code (忍者/舞台 资源代码). The catalog's entity.id is the
+      // canonical code (e.g. 3mfn00, 3ksn00); show it in the third column
+      // when the JSON column list provides one.  Children still expose the
+      // concrete matched file names (e.g. 3ksnbod1.xfbin) on expand.
+      if (m_columns.size() > 2) {
+        item->setText(2, entity.id);
+      }
 
       const QVector<EntityModHit> contributions = hits.value(entity.id);
       if (contributions.isEmpty()) {
