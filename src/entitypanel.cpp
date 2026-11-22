@@ -571,15 +571,24 @@ void EntityPanel::refresh()
       auto* item = new EntityItem(m_tree);
       item->setText(0, entity.name);
       item->setData(0, kRoleEntityId, entity.id);
-      // Asset code (忍者/舞台 资源代码). The catalog's entity.id is the
-      // canonical code (e.g. 3mfn00, 3ksn00); show it in the third column
-      // when the JSON column list provides one.  Children still expose the
-      // concrete matched file names (e.g. 3ksnbod1.xfbin) on expand.
+      // 【资源代码列】规范 code 打底；若被某个 mod 修改，改显示命中的真实
+      // 资源文件名（如 3ksnbod1.xfbin），让用户直接看出「哪个忍者的哪个时装」。
       if (m_columns.size() > 2) {
-        item->setText(2, entity.id);
+        QStringList matchedFiles;
+        for (const EntityModHit& hit : contributions) {
+          for (const QString& sample : hit.sampleFiles) {
+            if (!matchedFiles.contains(sample)) {
+              matchedFiles.append(sample);
+            }
+          }
+        }
+        item->setText(2, matchedFiles.isEmpty() ? entity.id
+                                                : matchedFiles.join(", "));
+        if (!matchedFiles.isEmpty()) {
+          item->setToolTip(2, matchedFiles.join("\n"));
+        }
       }
 
-      const QVector<EntityModHit> contributions = hits.value(entity.id);
       if (contributions.isEmpty()) {
         item->setText(1, label("original", QString::fromUtf8("\xE5\x8E\x9F\xE7\x89\x88")));
         item->setData(1, kRoleRank, kRankOriginal);
