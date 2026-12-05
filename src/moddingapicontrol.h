@@ -65,7 +65,7 @@ struct ModdingAPIConfig
   {
     return !gameRoot.isEmpty() && !skeletonDir.isEmpty() &&
            !proxyDll.isEmpty() && !vanillaDll.isEmpty() &&
-           QDir(skeletonDir).isDir() && QFileInfo(proxyDll).isFile() &&
+           QDir(skeletonDir).exists() && QFileInfo(proxyDll).isFile() &&
            QFileInfo(vanillaDll).isFile();
   }
 };
@@ -118,7 +118,7 @@ inline bool copyTree(const QString& source, const QString& target,
                      QString* errorMessage)
 {
   QDir src(source);
-  if (!src.isDir()) {
+  if (!src.exists()) {
     if (errorMessage) {
       *errorMessage = QObject::tr("skeleton directory missing: %1").arg(source);
     }
