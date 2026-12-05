@@ -196,6 +196,8 @@ private:
   void createEndorseMenu();
 
   void updatePinnedExecutables();
+  // MO2 core upgrade: instance-scoped ModdingAPI install/uninstall toggle.
+  void onModdingApiToggle(bool currentlyInstalled);
   void setToolbarSize(const QSize& s);
   void setToolbarButtonStyle(Qt::ToolButtonStyle s);
 

@@ -67,6 +67,7 @@ along with Mod Organizer.  If not, see <http://www.gnu.org/licenses/>.
 #include "selectiondialog.h"
 #include "serverinfo.h"
 #include "settingsdialog.h"
+#include "moddingapicontrol.h"
 #include "shared/appconfig.h"
 #include "spawn.h"
 #include "statusbar.h"
@@ -1611,6 +1612,45 @@ void MainWindow::updateToolMenu()
       registerPluginTool(submenuMap[submenuKey].front().second);
     }
   }
+
+  // ---- MO2 core upgrade: instance-scoped ModdingAPI toggle ----
+  // Only instances whose ModOrganizer.ini has [ModdingAPI] enabled=true
+  // get this entry.  Skyrim/Fallout instances never reach this code path,
+  // so their Tools menu is byte-for-byte identical to stock MO2.
+  const ModdingAPIConfig moddingApiConfig = moddingApiLoadConfig();
+  if (moddingApiConfig.isValid()) {
+    const bool installed = moddingApiIsInstalled(moddingApiConfig);
+    const QString label = installed
+                              ? tr("ModdingAPI: Uninstall (restore vanilla)")
+                              : tr("ModdingAPI: Install");
+    QAction* moddingApiAction =
+        new QAction(QIcon(), label, ui->actionTool->menu());
+    moddingApiAction->setObjectName(QStringLiteral("moddingApiToggle"));
+    connect(moddingApiAction, &QAction::triggered, this,
+            [this, moddingApiConfig, installed]() {
+              onModdingApiToggle(installed);
+            });
+    ui->actionTool->menu()->addSeparator();
+    ui->actionTool->menu()->addAction(moddingApiAction);
+  }
+}
+
+void MainWindow::onModdingApiToggle(bool currentlyInstalled)
+{
+  const ModdingAPIConfig config = moddingApiLoadConfig();
+  QString error;
+  const bool ok = currentlyInstalled ? moddingApiUninstall(config, &error)
+                                     : moddingApiInstall(config, &error);
+  if (!ok) {
+    QMessageBox::warning(this, tr("ModdingAPI"),
+                         tr("Operation failed:\n%1").arg(error));
+    return;
+  }
+  QMessageBox::information(
+      this, tr("ModdingAPI"),
+      currentlyInstalled
+          ? tr("ModdingAPI uninstalled. The game root is vanilla again.")
+          : tr("ModdingAPI installed (complete 33-file skeleton)."));
 }
 
 void MainWindow::registerModPage(IPluginModPage* modPage)

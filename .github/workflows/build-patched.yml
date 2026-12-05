@@ -34,6 +34,16 @@ jobs:
           grep -q "gameProfileGroup" src/settingsdialog.ui
           grep -q "gameProfileSnapshot" src/savestab.cpp
           echo "both core patches present"
+      - name: Assert ModdingAPI toggle patch is committed
+        shell: bash
+        run: |
+          set -e
+          test -f src/moddingapicontrol.h || { echo "missing moddingapicontrol.h"; exit 1; }
+          grep -q "moddingApiLoadConfig" src/moddingapicontrol.h
+          grep -q "onModdingApiToggle" src/mainwindow.cpp
+          grep -q "onModdingApiToggle" src/mainwindow.h
+          grep -q "moddingapicontrol.h" src/mainwindow.cpp
+          echo "ModdingAPI toggle patch present"
 
   build:
     needs: verify
