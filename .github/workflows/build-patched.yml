@@ -43,7 +43,9 @@ jobs:
           grep -q "onModdingApiToggle" src/mainwindow.cpp
           grep -q "onModdingApiToggle" src/mainwindow.h
           grep -q "moddingapicontrol.h" src/mainwindow.cpp
-          echo "ModdingAPI toggle patch present"
+          grep -q "renameDll" src/moddingapicontrol.h
+          grep -q "d3dcompiler_47_o.dll" src/moddingapicontrol.h
+          echo "ModdingAPI toggle patch present (NSC rename semantics)"
 
   build:
     needs: verify

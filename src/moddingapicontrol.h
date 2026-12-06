@@ -29,14 +29,21 @@
  * ----------------------------------------------------------------
  *   1. copy skeleton/ -> <game_root>/moddingapi   (the COMPLETE 33-file tree,
  *      including the 24 language message tables and CPKLoader/EncryptCPK)
- *   2. copy proxy_dll -> <game_root>/d3dcompiler_47.dll
- *   3. write a marker <game_root>/moddingapi/.mo2_installed
+ *   2. back up the untouched original <game_root>/d3dcompiler_47.dll to
+ *      <game_root>/d3dcompiler_47_o.dll (NSC manager semantics).  The backup
+ *      is only created when absent, so a real original is never overwritten
+ *      by a proxy DLL on a second install.
+ *   3. copy proxy_dll -> <game_root>/d3dcompiler_47.dll
+ *   4. write a marker <game_root>/moddingapi/.mo2_installed
  *
  * WHAT UNINSTALL DOES
  * -------------------
  *   1. delete <game_root>/moddingapi entirely
- *   2. copy vanilla_dll -> <game_root>/d3dcompiler_47.dll
- *   3. steam_api64.dll is NEVER read, written or deleted.
+ *   2. remove the proxy <game_root>/d3dcompiler_47.dll
+ *   3. rename <game_root>/d3dcompiler_47_o.dll back to d3dcompiler_47.dll,
+ *      leaving exactly ONE vanilla DLL in the game root.  If the backup is
+ *      missing, fall back to copying vanilla_dll.
+ *   4. steam_api64.dll is NEVER read, written or deleted.
  *
  * The marker file makes install idempotent and lets the Tools menu show the
  * current state.  Both operations refuse to run while NSUNSC.exe is alive.
@@ -175,6 +182,33 @@ inline bool copyDll(const QString& source, const QString& target,
   return true;
 }
 
+// QFile::rename refuses to overwrite an existing target on Windows.  Remove
+// the destination first so the original DLL can be restored in place.
+inline bool renameDll(const QString& source, const QString& target,
+                      QString* errorMessage)
+{
+  if (!QFileInfo::exists(source)) {
+    if (errorMessage) {
+      *errorMessage = QObject::tr("backup DLL missing: %1").arg(source);
+    }
+    return false;
+  }
+  if (QFileInfo::exists(target) && !QFile::remove(target)) {
+    if (errorMessage) {
+      *errorMessage = QObject::tr("cannot overwrite DLL: %1").arg(target);
+    }
+    return false;
+  }
+  if (!QFile::rename(source, target)) {
+    if (errorMessage) {
+      *errorMessage = QObject::tr("cannot restore DLL: %1 -> %2")
+                          .arg(source, target);
+    }
+    return false;
+  }
+  return true;
+}
+
 }  // namespace moddingapi_detail
 
 inline bool moddingApiInstall(const ModdingAPIConfig& config,
@@ -191,7 +225,17 @@ inline bool moddingApiInstall(const ModdingAPIConfig& config,
   if (!moddingapi_detail::copyTree(config.skeletonDir, apiDir, errorMessage)) {
     return false;
   }
+
+  // NSC manager layout: d3dcompiler_47_o.dll is the pristine original and
+  // d3dcompiler_47.dll is the active (proxy) DLL.  Create the backup only if
+  // absent, and always from the known vanilla source so a proxy left behind
+  // by a broken install can never become the "original".
   const QString dll = QDir(config.gameRoot).filePath("d3dcompiler_47.dll");
+  const QString backup = QDir(config.gameRoot).filePath("d3dcompiler_47_o.dll");
+  if (!QFileInfo::exists(backup) &&
+      !moddingapi_detail::copyDll(config.vanillaDll, backup, errorMessage)) {
+    return false;
+  }
   if (!moddingapi_detail::copyDll(config.proxyDll, dll, errorMessage)) {
     return false;
   }
@@ -223,7 +267,14 @@ inline bool moddingApiUninstall(const ModdingAPIConfig& config,
     return false;
   }
   const QString dll = QDir(config.gameRoot).filePath("d3dcompiler_47.dll");
-  if (!moddingapi_detail::copyDll(config.vanillaDll, dll, errorMessage)) {
+  const QString backup = QDir(config.gameRoot).filePath("d3dcompiler_47_o.dll");
+  if (QFileInfo::exists(backup)) {
+    // Restore the real original in place: no duplicate DLL left behind.
+    if (!moddingapi_detail::renameDll(backup, dll, errorMessage)) {
+      return false;
+    }
+  } else if (!moddingapi_detail::copyDll(config.vanillaDll, dll, errorMessage)) {
+    // Fallback if the backup was removed manually: still end up vanilla.
     return false;
   }
   // steam_api64.dll intentionally untouched.
