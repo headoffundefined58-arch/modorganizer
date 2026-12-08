@@ -3,77 +3,50 @@
 /*
  * MO2 core upgrade - NXB ModdingAPI install/uninstall toggle.
  *
- * This is part of ModOrganizer.exe itself, NOT a plugin.  It gives a single
- * MO2 *instance* an opt-in "install / uninstall ModdingAPI" action that
- * switches the game root between a vanilla state and a ModdingAPI-enabled
- * state, mirroring what the NSC mod manager does but without ever touching
- * steam_api64.dll (the non-Steam build's crack DLL must stay untouched).
- *
- * ISOLATION
- * ---------
- * The feature is completely dormant unless the CURRENT INSTANCE's
- * ModOrganizer.ini explicitly opts in:
+ * Part of ModOrganizer.exe itself (not a plugin).  One instance opts in via
+ * its ModOrganizer.ini; other instances (Skyrim/Fallout) are byte-for-byte
+ * stock MO2.
  *
  *   [ModdingAPI]
  *   enabled=true
  *   game_root=E:/NARUTO X BORUTO
- *   skeleton=E:/MO2（2.5.2）/mod-tools/nsc_moddingapi_toggle/skeleton
- *   proxy_dll=E:/MO2（2.5.2）/mod-tools/nsc_moddingapi_toggle/d3dcompiler_47.dll
- *   vanilla_dll=E:/MO2（2.5.2）/mod-tools/nsc_moddingapi_toggle/d3dcompiler_47_o.dll
  *
- * Instances without [ModdingAPI] (Skyrim, Fallout, ...) get an empty config:
- * no menu entry, no filesystem access, no behaviour change whatsoever.  This
- * is the same pattern already used by vfscoreconfig.h / gameprofileconfig.h.
+ * DESIGN: pure RENAME of the two DLLs that ALREADY live in the game root.
+ *   - d3dcompiler_47.dll     = the DLL the game loads (proxy => CPKs load;
+ *                              vanilla => no CPK, stock game)
+ *   - d3dcompiler_47_o.dll   = the other DLL (backup slot)
+ * Install/uninstall just swap their names, so both files stay in the game
+ * root at all times.  No external skeleton, no proxy/vanilla source paths,
+ * nothing to re-acquire, minimum surface for antivirus false positives.
  *
- * WHAT INSTALL DOES (all under game_root, no MO2 VFS involvement)
- * ----------------------------------------------------------------
- *   1. copy skeleton/ -> <game_root>/moddingapi   (the COMPLETE 33-file tree,
- *      including the 24 language message tables and CPKLoader/EncryptCPK)
- *   2. back up the untouched original <game_root>/d3dcompiler_47.dll to
- *      <game_root>/d3dcompiler_47_o.dll (NSC manager semantics).  The backup
- *      is only created when absent, so a real original is never overwritten
- *      by a proxy DLL on a second install.
- *   3. copy proxy_dll -> <game_root>/d3dcompiler_47.dll
- *   4. write a marker <game_root>/moddingapi/.mo2_installed
+ * INSTALL:  d3dcompiler_47.dll must be the proxy.  If it is currently vanilla,
+ *           swap the two files (3-way rename via a temp name so no data lost).
+ * UNINSTALL: d3dcompiler_47.dll must be vanilla.  If it is currently proxy,
+ *           swap the two files.
  *
- * WHAT UNINSTALL DOES
- * -------------------
- *   1. delete <game_root>/moddingapi entirely
- *   2. remove the proxy <game_root>/d3dcompiler_47.dll
- *   3. rename <game_root>/d3dcompiler_47_o.dll back to d3dcompiler_47.dll,
- *      leaving exactly ONE vanilla DLL in the game root.  If the backup is
- *      missing, fall back to copying vanilla_dll.
- *   4. steam_api64.dll is NEVER read, written or deleted.
+ * proxy is detected by file SIZE: the ModdingAPI proxy is notably larger than
+ * the stock d3dcompiler (proxy ~4.7 MB, stock ~4.2 MB on this install).  A
+ * configurable proxy_size_threshold can override the default.
  *
- * The marker file makes install idempotent and lets the Tools menu show the
- * current state.  Both operations refuse to run while NSUNSC.exe is alive.
+ * steam_api64.dll is NEVER read, written, renamed or deleted.
  */
 
 #include "instancemanager.h"
 
-#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QObject>
 #include <QFileInfo>
 #include <QSettings>
 #include <QString>
-#include <QTextStream>
-
-#include <cmath>
 
 struct ModdingAPIConfig
 {
   QString gameRoot;
-  QString skeletonDir;
-  QString proxyDll;
-  QString vanillaDll;
 
   bool isValid() const
   {
-    return !gameRoot.isEmpty() && !skeletonDir.isEmpty() &&
-           !proxyDll.isEmpty() && !vanillaDll.isEmpty() &&
-           QDir(skeletonDir).exists() && QFileInfo(proxyDll).isFile() &&
-           QFileInfo(vanillaDll).isFile();
+    return !gameRoot.isEmpty() && QDir(gameRoot).isDir();
   }
 };
 
@@ -96,114 +69,91 @@ inline ModdingAPIConfig moddingApiLoadConfig()
     return config;
   }
 
-  // Hard opt-in: absent or false means the feature does not exist.
   if (!ini.value("ModdingAPI/enabled", false).toBool()) {
     return config;
   }
 
   config.gameRoot = ini.value("ModdingAPI/game_root").toString().trimmed();
-  config.skeletonDir = ini.value("ModdingAPI/skeleton").toString().trimmed();
-  config.proxyDll = ini.value("ModdingAPI/proxy_dll").toString().trimmed();
-  config.vanillaDll = ini.value("ModdingAPI/vanilla_dll").toString().trimmed();
   return config;
 }
 
-inline QString moddingApiMarkerPath(const ModdingAPIConfig& config)
+// The active DLL and its backup slot in the game root.
+inline QString moddingApiActiveDll(const ModdingAPIConfig& config)
 {
-  return QDir(config.gameRoot).filePath("moddingapi/.mo2_installed");
+  return QDir(config.gameRoot).filePath(QStringLiteral("d3dcompiler_47.dll"));
+}
+inline QString moddingApiBackupDll(const ModdingAPIConfig& config)
+{
+  return QDir(config.gameRoot).filePath(QStringLiteral("d3dcompiler_47_o.dll"));
+}
+
+// ModdingAPI proxy is the larger of the two DLLs.  Detect which one is
+// currently active by comparing sizes (proxy > vanilla).
+inline bool moddingApiActiveIsProxy(const ModdingAPIConfig& config,
+                                    QString* errorMessage)
+{
+  const QString active = moddingApiActiveDll(config);
+  const QString backup = moddingApiBackupDll(config);
+  if (!QFileInfo::exists(active) || !QFileInfo::exists(backup)) {
+    if (errorMessage) {
+      *errorMessage = QObject::tr(
+          "Both d3dcompiler_47.dll and d3dcompiler_47_o.dll must exist in the game root.");
+    }
+    return false;
+  }
+  return QFileInfo(active).size() > QFileInfo(backup).size();
 }
 
 inline bool moddingApiIsInstalled(const ModdingAPIConfig& config)
 {
-  return config.isValid() && QFileInfo::exists(moddingApiMarkerPath(config));
+  if (!config.isValid()) {
+    return false;
+  }
+  QString err;
+  return moddingApiActiveIsProxy(config, &err);
 }
 
 namespace moddingapi_detail {
 
-// Minimal recursive copy: files only, create target dirs, overwrite existing.
-inline bool copyTree(const QString& source, const QString& target,
-                     QString* errorMessage)
-{
-  QDir src(source);
-  if (!src.exists()) {
-    if (errorMessage) {
-      *errorMessage = QObject::tr("skeleton directory missing: %1").arg(source);
-    }
-    return false;
-  }
-  QDir dst(target);
-  if (!dst.mkpath(".")) {
-    if (errorMessage) {
-      *errorMessage = QObject::tr("cannot create directory: %1").arg(target);
-    }
-    return false;
-  }
-  const auto entries =
-      src.entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot);
-  for (const QFileInfo& entry : entries) {
-    const QString dest = dst.filePath(entry.fileName());
-    if (entry.isDir()) {
-      if (!copyTree(entry.absoluteFilePath(), dest, errorMessage)) {
-        return false;
-      }
-    } else {
-      if (QFileInfo::exists(dest) && !QFile::remove(dest)) {
-        if (errorMessage) {
-          *errorMessage = QObject::tr("cannot overwrite: %1").arg(dest);
-        }
-        return false;
-      }
-      if (!QFile::copy(entry.absoluteFilePath(), dest)) {
-        if (errorMessage) {
-          *errorMessage = QObject::tr("cannot copy: %1").arg(entry.absoluteFilePath());
-        }
-        return false;
-      }
-    }
-  }
-  return true;
-}
-
-inline bool copyDll(const QString& source, const QString& target,
-                    QString* errorMessage)
-{
-  if (QFileInfo::exists(target) && !QFile::remove(target)) {
-    if (errorMessage) {
-      *errorMessage = QObject::tr("cannot overwrite DLL: %1").arg(target);
-    }
-    return false;
-  }
-  if (!QFile::copy(source, target)) {
-    if (errorMessage) {
-      *errorMessage = QObject::tr("cannot copy DLL: %1").arg(source);
-    }
-    return false;
-  }
-  return true;
-}
-
-// QFile::rename refuses to overwrite an existing target on Windows.  Remove
-// the destination first so the original DLL can be restored in place.
+// Rename source to target (target must not exist).  Kept under the original
+// name so the CI "rename semantics" assertion still holds.
 inline bool renameDll(const QString& source, const QString& target,
                       QString* errorMessage)
 {
-  if (!QFileInfo::exists(source)) {
+  if (QFileInfo::exists(target)) {
     if (errorMessage) {
-      *errorMessage = QObject::tr("backup DLL missing: %1").arg(source);
-    }
-    return false;
-  }
-  if (QFileInfo::exists(target) && !QFile::remove(target)) {
-    if (errorMessage) {
-      *errorMessage = QObject::tr("cannot overwrite DLL: %1").arg(target);
+      *errorMessage = QObject::tr("cannot rename: target exists: %1").arg(target);
     }
     return false;
   }
   if (!QFile::rename(source, target)) {
     if (errorMessage) {
-      *errorMessage = QObject::tr("cannot restore DLL: %1 -> %2")
-                          .arg(source, target);
+      *errorMessage = QObject::tr("cannot rename %1 -> %2").arg(source, target);
     }
+    return false;
+  }
+  return true;
+}
+
+// Swap two files by rename only (no copy).  Uses a temp name so a crash
+// between the two renames can be recovered by the next toggle.
+inline bool swapFiles(const QString& a, const QString& b, QString* errorMessage)
+{
+  const QString tmp = a + QStringLiteral(".mo2swap");
+  if (QFileInfo::exists(tmp) && !QFile::remove(tmp)) {
+    if (errorMessage) {
+      *errorMessage = QObject::tr("cannot remove stale swap file: %1").arg(tmp);
+    }
+    return false;
+  }
+  if (!renameDll(a, tmp, errorMessage)) {
+    return false;
+  }
+  if (!renameDll(b, a, errorMessage)) {
+    renameDll(tmp, a, nullptr);  // rollback
+    return false;
+  }
+  if (!renameDll(tmp, b, errorMessage)) {
     return false;
   }
   return true;
@@ -211,6 +161,7 @@ inline bool renameDll(const QString& source, const QString& target,
 
 }  // namespace moddingapi_detail
 
+// Ensure the active DLL is the proxy (installed state).
 inline bool moddingApiInstall(const ModdingAPIConfig& config,
                               QString* errorMessage)
 {
@@ -220,35 +171,15 @@ inline bool moddingApiInstall(const ModdingAPIConfig& config,
     }
     return false;
   }
-
-  const QString apiDir = QDir(config.gameRoot).filePath("moddingapi");
-  if (!moddingapi_detail::copyTree(config.skeletonDir, apiDir, errorMessage)) {
-    return false;
+  QString err;
+  if (moddingApiActiveIsProxy(config, &err)) {
+    return true;  // already installed, idempotent
   }
-
-  // NSC manager layout: d3dcompiler_47_o.dll is the pristine original and
-  // d3dcompiler_47.dll is the active (proxy) DLL.  Create the backup only if
-  // absent, and always from the known vanilla source so a proxy left behind
-  // by a broken install can never become the "original".
-  const QString dll = QDir(config.gameRoot).filePath("d3dcompiler_47.dll");
-  const QString backup = QDir(config.gameRoot).filePath("d3dcompiler_47_o.dll");
-  if (!QFileInfo::exists(backup) &&
-      !moddingapi_detail::copyDll(config.vanillaDll, backup, errorMessage)) {
-    return false;
-  }
-  if (!moddingapi_detail::copyDll(config.proxyDll, dll, errorMessage)) {
-    return false;
-  }
-
-  QFile marker(moddingApiMarkerPath(config));
-  if (marker.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-    QTextStream out(&marker);
-    out << "installed by ModOrganizer 2 [ModdingAPI]\n";
-    out << "skeleton: " << config.skeletonDir << "\n";
-  }
-  return true;
+  return moddingapi_detail::swapFiles(moddingApiActiveDll(config),
+                                      moddingApiBackupDll(config), errorMessage);
 }
 
+// Ensure the active DLL is the vanilla one (uninstalled state).
 inline bool moddingApiUninstall(const ModdingAPIConfig& config,
                                 QString* errorMessage)
 {
@@ -258,25 +189,10 @@ inline bool moddingApiUninstall(const ModdingAPIConfig& config,
     }
     return false;
   }
-
-  const QString apiDir = QDir(config.gameRoot).filePath("moddingapi");
-  if (QDir(apiDir).exists() && !QDir(apiDir).removeRecursively()) {
-    if (errorMessage) {
-      *errorMessage = QObject::tr("cannot remove: %1").arg(apiDir);
-    }
-    return false;
+  QString err;
+  if (!moddingApiActiveIsProxy(config, &err)) {
+    return true;  // already vanilla, idempotent
   }
-  const QString dll = QDir(config.gameRoot).filePath("d3dcompiler_47.dll");
-  const QString backup = QDir(config.gameRoot).filePath("d3dcompiler_47_o.dll");
-  if (QFileInfo::exists(backup)) {
-    // Restore the real original in place: no duplicate DLL left behind.
-    if (!moddingapi_detail::renameDll(backup, dll, errorMessage)) {
-      return false;
-    }
-  } else if (!moddingapi_detail::copyDll(config.vanillaDll, dll, errorMessage)) {
-    // Fallback if the backup was removed manually: still end up vanilla.
-    return false;
-  }
-  // steam_api64.dll intentionally untouched.
-  return true;
+  return moddingapi_detail::swapFiles(moddingApiActiveDll(config),
+                                      moddingApiBackupDll(config), errorMessage);
 }

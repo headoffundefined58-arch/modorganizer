@@ -1649,8 +1649,8 @@ void MainWindow::onModdingApiToggle(bool currentlyInstalled)
   QMessageBox::information(
       this, tr("ModdingAPI"),
       currentlyInstalled
-          ? tr("ModdingAPI uninstalled. The game root is vanilla again.")
-          : tr("ModdingAPI installed (complete 33-file skeleton)."));
+          ? tr("ModdingAPI uninstalled (d3dcompiler_47.dll is now vanilla).")
+          : tr("ModdingAPI installed (CPK loading enabled)."));
 }
 
 void MainWindow::registerModPage(IPluginModPage* modPage)

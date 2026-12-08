@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   actions: write
 
 jobs:
@@ -45,7 +45,10 @@ jobs:
           grep -q "moddingapicontrol.h" src/mainwindow.cpp
           grep -q "renameDll" src/moddingapicontrol.h
           grep -q "d3dcompiler_47_o.dll" src/moddingapicontrol.h
-          echo "ModdingAPI toggle patch present (NSC rename semantics)"
+          grep -q "swapFiles" src/moddingapicontrol.h
+          grep -q "CPK loading enabled" src/mainwindow.cpp
+          grep -q "d3dcompiler_47.dll is now vanilla" src/mainwindow.cpp
+          echo "ModdingAPI toggle patch present (pure DLL rename semantics)"
 
   build:
     needs: verify
@@ -90,3 +93,11 @@ jobs:
           path: dist/ModOrganizer.exe
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish patched executable to Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: patched-core-latest
+          name: Patched MO2 core (latest)
+          files: dist/ModOrganizer.exe
+          overwrite_files: true
