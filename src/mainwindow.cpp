@@ -1614,15 +1614,14 @@ void MainWindow::updateToolMenu()
   }
 
   // ---- MO2 core upgrade: instance-scoped ModdingAPI toggle ----
-  // Only instances whose ModOrganizer.ini has [ModdingAPI] enabled=true
-  // get this entry.  Skyrim/Fallout instances never reach this code path,
-  // so their Tools menu is byte-for-byte identical to stock MO2.
+  // Only the two Naruto game instances get this entry.
+  // Skyrim/Fallout instances keep a byte-for-byte stock Tools menu.
   const ModdingAPIConfig moddingApiConfig = moddingApiLoadConfig();
   if (moddingApiConfig.isValid()) {
     const bool installed = moddingApiIsInstalled(moddingApiConfig);
     const QString label = installed
-                              ? tr("ModdingAPI: Uninstall (restore vanilla)")
-                              : tr("ModdingAPI: Install");
+                              ? tr("ModdingAPI: \u5378\u8F7D (\u6062\u590D\u539F\u7248)")
+                              : tr("ModdingAPI: \u5B89\u88C5 (\u542F\u7528 CPK \u52A0\u8F7D)");
     QAction* moddingApiAction =
         new QAction(QIcon(), label, ui->actionTool->menu());
     moddingApiAction->setObjectName(QStringLiteral("moddingApiToggle"));
@@ -1643,14 +1642,14 @@ void MainWindow::onModdingApiToggle(bool currentlyInstalled)
                                      : moddingApiInstall(config, &error);
   if (!ok) {
     QMessageBox::warning(this, tr("ModdingAPI"),
-                         tr("Operation failed:\n%1").arg(error));
+                         tr("\u64CD\u4F5C\u5931\u8D25: \n%1").arg(error));
     return;
   }
   QMessageBox::information(
       this, tr("ModdingAPI"),
       currentlyInstalled
-          ? tr("ModdingAPI uninstalled (d3dcompiler_47.dll is now vanilla).")
-          : tr("ModdingAPI installed (CPK loading enabled)."));
+          ? tr("\u5DF2\u5378\u8F7D ModdingAPI (d3dcompiler_47.dll \u5DF2\u6062\u590D\u539F\u7248).")
+          : tr("\u5DF2\u5B89\u88C5 ModdingAPI (\u5DF2\u542F\u7528 CPK \u52A0\u8F7D)."));
 }
 
 void MainWindow::registerModPage(IPluginModPage* modPage)
