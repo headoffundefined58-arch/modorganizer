@@ -46,7 +46,7 @@ struct ModdingAPIConfig
 
   bool isValid() const
   {
-    return !gameRoot.isEmpty() && QDir(gameRoot).isDir();
+    return !gameRoot.isEmpty() && QDir(gameRoot).exists();
   }
 };
 
