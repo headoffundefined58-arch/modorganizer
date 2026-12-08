@@ -24,9 +24,8 @@
  * UNINSTALL: d3dcompiler_47.dll must be vanilla.  If it is currently proxy,
  *           swap the two files.
  *
- * proxy is detected by file SIZE: the ModdingAPI proxy is notably larger than
- * the stock d3dcompiler (proxy ~4.7 MB, stock ~4.2 MB on this install).  A
- * configurable proxy_size_threshold can override the default.
+ * Proxy is detected by embedded ASCII marker "UltimateStormAPI".
+ * File size is NOT used: the working proxy is smaller than stock d3dcompiler.
  *
  * steam_api64.dll is NEVER read, written, renamed or deleted.
  */
@@ -43,10 +42,20 @@
 struct ModdingAPIConfig
 {
   QString gameRoot;
+  QString gameName;
+
+  // Only NARUTO X BORUTO STORM CONNECTIONS and NARUTO SHIPPUDEN STORM 4.
+  bool isSupportedGame() const
+  {
+    const QString name = gameName.toLower();
+    return name.contains(QStringLiteral("naruto"))
+        && (name.contains(QStringLiteral("storm connections"))
+            || name.contains(QStringLiteral("storm 4")));
+  }
 
   bool isValid() const
   {
-    return !gameRoot.isEmpty() && QDir(gameRoot).exists();
+    return isSupportedGame() && !gameRoot.isEmpty() && QDir(gameRoot).exists();
   }
 };
 
@@ -69,11 +78,19 @@ inline ModdingAPIConfig moddingApiLoadConfig()
     return config;
   }
 
-  if (!ini.value("ModdingAPI/enabled", false).toBool()) {
+  const auto instance = InstanceManager::singleton().currentInstance();
+  if (!instance) {
+    return config;
+  }
+  config.gameName = instance->gameName();
+  if (!config.isSupportedGame()) {
     return config;
   }
 
   config.gameRoot = ini.value("ModdingAPI/game_root").toString().trimmed();
+  if (config.gameRoot.isEmpty()) {
+    config.gameRoot = instance->gameDirectory().trimmed();
+  }
   return config;
 }
 
@@ -87,8 +104,17 @@ inline QString moddingApiBackupDll(const ModdingAPIConfig& config)
   return QDir(config.gameRoot).filePath(QStringLiteral("d3dcompiler_47_o.dll"));
 }
 
-// ModdingAPI proxy is the larger of the two DLLs.  Detect which one is
-// currently active by comparing sizes (proxy > vanilla).
+// Detect proxy by embedded marker, NOT by size: the working proxy (973312 B)
+// is SMALLER than the vanilla d3dcompiler (4173928 B).
+inline bool moddingApiFileIsProxy(const QString& path)
+{
+  QFile file(path);
+  if (!file.open(QIODevice::ReadOnly)) {
+    return false;
+  }
+  return file.readAll().contains("UltimateStormAPI");
+}
+
 inline bool moddingApiActiveIsProxy(const ModdingAPIConfig& config,
                                     QString* errorMessage)
 {
@@ -101,7 +127,7 @@ inline bool moddingApiActiveIsProxy(const ModdingAPIConfig& config,
     }
     return false;
   }
-  return QFileInfo(active).size() > QFileInfo(backup).size();
+  return moddingApiFileIsProxy(active);
 }
 
 inline bool moddingApiIsInstalled(const ModdingAPIConfig& config)
