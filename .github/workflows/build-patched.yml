@@ -46,8 +46,10 @@ jobs:
           grep -q "renameDll" src/moddingapicontrol.h
           grep -q "d3dcompiler_47_o.dll" src/moddingapicontrol.h
           grep -q "swapFiles" src/moddingapicontrol.h
-          grep -q "CPK loading enabled" src/mainwindow.cpp
-          grep -q "d3dcompiler_47.dll is now vanilla" src/mainwindow.cpp
+          grep -q "isSupportedGame" src/moddingapicontrol.h
+          grep -Fq '\u5B89\u88C5' src/mainwindow.cpp
+          grep -Fq '\u5378\u8F7D' src/mainwindow.cpp
+          grep -q "UltimateStormAPI" src/moddingapicontrol.h
           echo "ModdingAPI toggle patch present (pure DLL rename semantics)"
 
   build:
